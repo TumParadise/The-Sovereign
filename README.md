@@ -1,25 +1,14 @@
-# The Sovereign — Beta v1.0
+# The Sovereign — Beta 1.2
 
-Android chess prototype using Kotlin, Gradle, and a custom Canvas view.
+เกมหมากรุกสากลสำหรับผู้เล่นสองคนบนอุปกรณ์ Android เครื่องเดียว
 
-## Build APK on GitHub
-1. Create/open the private repository `tamkingg/The-Sovereign`.
-2. Upload the **contents** of this ZIP (not the ZIP file itself) to the repository root.
-3. Commit to branch `main`.
-4. Open **Actions** and run **The Sovereign Beta APK** if it did not start automatically.
-5. Download artifact `The-Sovereign-v1.0-beta-APK`, then extract `app-debug.apk`.
+## เอกลักษณ์กราฟิก
+- คงธีม NVIDIA สีเขียว (`#76B900`) และธีม AMD สีแดง (`#ED1C24`) ไว้ให้เลือกสลับได้
+- ใช้พื้นหลังสีเข้มและโลโก้ The Sovereign เป็นแบรนด์หลัก
+- เมนูและข้อความหลักเป็นภาษาไทย
+- เครดิตผู้พัฒนา: Tum
 
-## Current beta limitations
-This is a visual and interaction prototype, not a complete chess implementation. It supports piece selection and basic pseudo-legal movement, captures, board flip, theme toggle, top-view toggle, new game, and automatic pawn-to-queen promotion. It does **not** yet enforce check/checkmate/stalemate, castling, en passant, repetition/50-move draw, insufficient material, or full undo/move history. Moves that expose a king to check are not blocked.
+## Build
+เปิดโปรเจกต์ด้วย Android Studio หรือใช้ GitHub Actions workflow ที่ `.github/workflows/android.yml`
 
-## Project boundary
-This project is separate from NearCall. Do not upload these files to or overwrite the NearCall repository.
-
-
-## Beta 1.1 changes
-- Added launcher icon based on the supplied The Sovereign artwork.
-- Translated visible interface labels and turn status into Thai.
-- Added developer credit: Tum.
-- Updated Android versionName to 1.1-beta (versionCode 2).
-
-Note: This is a UI/source update; the chess rules remain a prototype and have not been fully validated.
+หมายเหตุ: ต้อง Build และทดสอบบน Android ก่อนยืนยันว่า APK พร้อมใช้งาน
