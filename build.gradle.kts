@@ -1,4 +1,27 @@
 plugins {
-    id("com.android.application") version "8.7.3" apply false
-    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.thesovereign.chess"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.thesovereign.chess"
+        minSdk = 23
+        targetSdk = 35
+        versionCode = 3
+        versionName = "1.2-beta"
+    }
+
+    // Keep Java and Kotlin bytecode targets aligned for GitHub Actions/JDK 17.
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
