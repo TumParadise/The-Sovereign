@@ -3,7 +3,7 @@ name: The Sovereign Beta APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, TheSovereign-Test]
 
 permissions:
   contents: read
