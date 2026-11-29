@@ -6,6 +6,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -52,6 +55,48 @@ class MainActivity : Activity() {
     // the per-move clock stands still while a dialog is open or the app is in the background
     private var dialogOpen = false
     private var inBackground = false
+
+    // total play-time clock for the whole game (hours / minutes / seconds since the game started)
+    private val clockHandler = Handler(Looper.getMainLooper())
+    private var clockView: TextView? = null
+    private var elapsedMs = 0L
+    private var lastClockTick = 0L
+    private val clockTicker = object : Runnable {
+        override fun run() {
+            tickClock()
+            if (screen == Screen.GAME) clockHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun tickClock() {
+        val now = SystemClock.elapsedRealtime()
+        // stands still while a dialog is open, the app is in the background or the game is over
+        val paused = dialogOpen || inBackground || board?.isGameOver == true
+        if (!paused) elapsedMs += now - lastClockTick
+        lastClockTick = now
+        val total = elapsedMs / 1000L
+        val h = total / 3600L
+        val m = (total % 3600L) / 60L
+        val sec = total % 60L
+        clockView?.text = "⏱  เวลาที่เล่น  $h ชั่วโมง  $m นาที  $sec วินาที"
+    }
+
+    private fun resetElapsed() {
+        elapsedMs = 0L
+        lastClockTick = SystemClock.elapsedRealtime()
+        tickClock()
+    }
+
+    private fun startClock() {
+        clockHandler.removeCallbacks(clockTicker)
+        resetElapsed()
+        clockHandler.postDelayed(clockTicker, 1000L)
+    }
+
+    private fun stopClock() {
+        clockHandler.removeCallbacks(clockTicker)
+        clockView = null
+    }
 
     private fun syncTimerPause() {
         board?.timerPaused = dialogOpen || inBackground
@@ -142,6 +187,7 @@ class MainActivity : Activity() {
         super.onResume()
         hideSystemUi()
         inBackground = false
+        lastClockTick = SystemClock.elapsedRealtime()
         syncTimerPause()
     }
 
@@ -153,6 +199,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopClock()
         cancelBotWork()
         botExecutor.shutdownNow()
         super.onDestroy()
@@ -220,6 +267,7 @@ class MainActivity : Activity() {
     }
 
     private fun showMenu() {
+        stopClock()
         cancelBotWork()
         dismissOverlay()
         screen = Screen.MENU
@@ -415,10 +463,22 @@ class MainActivity : Activity() {
         addButton(controlsBottom, "เริ่มเกมใหม่") {
             if (botMode) cancelBotWork()
             b.newGame()   // local mode swaps sides; bot mode keeps the player's colour
+            resetElapsed()
         }
         addButton(controlsBottom, "ยอมแพ้") { confirmResign(b) }
 
+        val clock = TextView(this).apply {
+            textSize = 12f
+            maxLines = 1
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        clockView = clock
+
         page.addView(topRow, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(4) })
+        page.addView(clock, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(4) })
         // the board takes the full width of the screen and all remaining height
         page.addView(b, LinearLayout.LayoutParams(MATCH, 0, 1f))
         page.addView(controlsTop, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -426,6 +486,7 @@ class MainActivity : Activity() {
 
         show(page)
         applyGameTheme()
+        startClock()
     }
 
     private fun sideName(white: Boolean) = if (white) "ฝ่ายขาว" else "ฝ่ายดำ"
@@ -458,6 +519,7 @@ class MainActivity : Activity() {
                 cancelBotWork()
                 dismissOverlay()
                 board?.newGame()   // local mode swaps colours; bot mode keeps the player's colour
+                resetElapsed()
             },
             onMenu = { showMenu() }
         )
