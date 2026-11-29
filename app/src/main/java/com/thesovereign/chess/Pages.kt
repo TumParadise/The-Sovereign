@@ -460,6 +460,8 @@ internal fun Context.buildSettings(
     val c2 = card(accent)
     c2.addView(switchRow(accent, "แสดงช่องที่เดินได้", "จุดเรืองแสง และกรอบสีบอกช่องที่กินหมากได้", Prefs.hints) { Prefs.hints = it })
     c2.addDivider(this)
+    c2.addView(switchRow(accent, "ระบบนำทางการเล่น", "เส้นลูกศรชี้ทางที่ตัวหมากเดินได้จนสุดในแต่ละทิศ", Prefs.guide) { Prefs.guide = it })
+    c2.addDivider(this)
     c2.addView(switchRow(accent, "กล้องสั่น", "สั่นเบา ๆ ตอนลงจอดและตอนกินหมาก", Prefs.shake) { Prefs.shake = it })
     c2.addDivider(this)
     c2.addView(switchRow(accent, "ประกายและเศษอนุภาค", "ปิดเพื่อให้เครื่องช้าลื่นขึ้น", Prefs.particles) { Prefs.particles = it })

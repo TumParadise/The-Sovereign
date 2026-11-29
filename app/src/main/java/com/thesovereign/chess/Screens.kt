@@ -97,6 +97,11 @@ internal object Prefs {
         get() = getB("hints", true)
         set(v) = putB("hints", v)
 
+    /** Navigation guide: lines from the selected piece to the farthest square it can reach in each direction. */
+    var guide: Boolean
+        get() = getB("guide", false)
+        set(v) = putB("guide", v)
+
     var shake: Boolean
         get() = getB("shake", true)
         set(v) = putB("shake", v)
