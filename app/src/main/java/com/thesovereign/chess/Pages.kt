@@ -671,7 +671,7 @@ private fun reasonOf(res: GameResult): Pair<String, String> {
 
 /** Full-screen dim layer with a neon "GAME OVER" window in the centre. */
 internal fun Context.buildGameOver(
-    res: GameResult, onAgain: () -> Unit, onMenu: () -> Unit
+    res: GameResult, onAgain: () -> Unit, onMenu: () -> Unit, onReport: (() -> Unit)? = null
 ): View {
     val accent = accentOf(Prefs.classicTheme)
     val loser = res.loserWhite
@@ -731,6 +731,10 @@ internal fun Context.buildGameOver(
 
     card.addView(neonButton("เล่นอีกครั้ง (สลับสี)", accent, true, onAgain),
         LinearLayout.LayoutParams(MATCH, dp(52)))
+    if (onReport != null) {
+        card.addView(neonButton("ดูรายงานหลังเกม", accent, false, onReport),
+            LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(8) })
+    }
     card.addView(neonButton("กลับเมนูหลัก", accent, false, onMenu),
         LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(8) })
 
@@ -752,4 +756,150 @@ internal fun Context.buildGameOver(
         }
     }
     return layer
+}
+
+
+// ------------------------------------------------------------------------------ post-game report
+
+private fun seatName(rec: GameRecord, white: Boolean): String {
+    val colour = if (white) "ขาว" else "ดำ"
+    val who = if (rec.local) {
+        if (white == rec.p1White) "Player 01" else "Player 02"
+    } else {
+        if (white == rec.p1White) "คุณ" else "บอท"
+    }
+    return "$who ($colour)"
+}
+
+private fun pct(x: Float): String = Math.round(x * 100f).toString() + "%"
+
+/** Plain observations about the thinking time, each backed by a number from the game. */
+private fun timeNotes(st: SideStats, hist: HistorySummary): List<String> {
+    val out = ArrayList<String>()
+    if (hist.enough) {
+        val diff = (st.avgMs - hist.avgMs).toFloat() / hist.avgMs.coerceAtLeast(1L)
+        val base = "ปกติของคุณเฉลี่ย " + fmtMs(hist.avgMs) + " (จาก ${hist.games} เกมก่อนหน้า)"
+        out.add(
+            when {
+                diff > 0.25f -> "เกมนี้คิดนานกว่าปกติราว " + pct(diff) + " — $base"
+                diff < -0.25f -> "เกมนี้คิดเร็วกว่าปกติราว " + pct(-diff) + " — $base"
+                else -> "เวลาคิดใกล้เคียงปกติ — $base"
+            }
+        )
+        if (st.fastShare - hist.fastShare > 0.2f) {
+            out.add("ตัดสินใจเร็วมาก (ไม่ถึง 3 วินาที) " + pct(st.fastShare) + " ของตา สูงกว่าปกติ (" + pct(hist.fastShare) + ")")
+        }
+    } else {
+        out.add("ยังไม่มีประวัติพอเทียบ (ต้องมีเกมก่อนหน้าอย่างน้อย 2 เกม)")
+    }
+    if (st.timedCount >= 5 && st.avgMs > 0L && st.maxMs > st.avgMs * 3) {
+        out.add("ตาที่ ${st.maxNo} ใช้เวลานาน (" + fmtMs(st.maxMs) + ") ประมาณ " +
+            Math.round(st.maxMs.toFloat() / st.avgMs) + " เท่าของค่าเฉลี่ยเกมนี้")
+    }
+    if (st.timedCount >= 8 && st.variation > 1.0f) {
+        out.add("เวลาคิดแกว่งมาก บางตาเร็วมาก บางตานานมาก ลองแบ่งเวลาให้สม่ำเสมอขึ้น")
+    }
+    return out
+}
+
+private fun Context.statRow(key: String, value: String): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    setPadding(0, dp(3), 0, dp(3))
+    addView(label(key, 13f, TEXT_MUTED), LinearLayout.LayoutParams(0, WRAP, 1f))
+    addView(label(value, 13f, Color.WHITE, true, Gravity.END), LinearLayout.LayoutParams(0, WRAP, 1.2f))
+}
+
+/** Full-screen report shown after a game: summary, thinking time per player and a time-per-move graph. */
+internal fun Context.buildReport(
+    rec: GameRecord, past: List<GameRecord>, onBack: () -> Unit, onSwap: () -> Unit
+): View {
+    val accent = accentOf(Prefs.classicTheme)
+    val res = rec.result()
+    val page = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(0xFF050808.toInt())
+        isClickable = true      // swallow touches so the board underneath is locked
+    }
+    page.addView(header("รายงานหลังเกม", accent, onBack), LinearLayout.LayoutParams(MATCH, WRAP))
+
+    val scroll = ScrollView(this)
+    val body = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), 0, dp(14), dp(28))
+    }
+    scroll.addView(body, android.view.ViewGroup.LayoutParams(MATCH, WRAP))
+    page.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+    // ---- summary
+    body.addView(sectionTitle("สรุปเกม", accent))
+    val c1 = card(accent)
+    val loser = res.loserWhite
+    val headline = if (loser == null) "เสมอ" else seatName(rec, !loser) + " ชนะ"
+    c1.addView(label(headline, 20f, Color.WHITE, true).apply { setShadowLayer(8f, 0f, 0f, accent) })
+    c1.addView(label(reasonOf(res).first, 13f, TEXT_DIM).apply { setPadding(0, dp(2), 0, dp(8)) })
+    c1.addDivider(this)
+    val whiteMoves = rec.moves.filter { it.white }
+    val blackMoves = rec.moves.filter { !it.white }
+    c1.addView(statRow("กติกา", if (rec.fide) "หมากรุกสากล" else "กติกาเดิม"))
+    c1.addView(statRow("ระยะเวลาเกม", fmtMs(rec.durationMs)))
+    c1.addView(statRow("จำนวนตาทั้งหมด", rec.moves.size.toString()))
+    c1.addView(statRow("ตาของฝ่ายขาว / ดำ", "${whiteMoves.size} / ${blackMoves.size}"))
+    body.addView(c1, LinearLayout.LayoutParams(MATCH, WRAP))
+
+    // ---- one card per player (a bot game only reports the human)
+    val seats = if (rec.local) listOf(true, false) else listOf(rec.p1White)
+    for (white in seats) {
+        val mine = if (white) whiteMoves else blackMoves
+        val st = SideStats(mine)
+        val hist = summarizeHistory(past) { g ->
+            val seatWhite = if (white == rec.p1White) g.p1White else !g.p1White
+            val f: (MoveRec) -> Boolean = { it.white == seatWhite }
+            f
+        }
+        body.addView(sectionTitle(seatName(rec, white), accent))
+        val c = card(accent)
+        c.addView(statRow("จำนวนตา", st.count.toString()))
+        c.addView(statRow("กินหมาก", st.captures.toString() + " ครั้ง"))
+        if (st.auto > 0) c.addView(statRow("ระบบเดินให้ (หมดเวลา)", st.auto.toString() + " ตา"))
+        if (st.enough) {
+            c.addView(statRow("เวลาคิดเฉลี่ยต่อตา", fmtMs(st.avgMs)))
+            c.addView(statRow("ตาที่คิดนานสุด", "ตาที่ ${st.maxNo} • " + fmtMs(st.maxMs)))
+            c.addView(statRow("ตาที่ตัดสินใจเร็วสุด", "ตาที่ ${st.minNo} • " + fmtMs(st.minMs)))
+            val notes = timeNotes(st, hist)
+            if (notes.isNotEmpty()) {
+                c.addDivider(this)
+                for (n in notes) c.addView(label("•  $n", 12.5f, TEXT_DIM).apply { setPadding(0, dp(2), 0, dp(2)) })
+            }
+        } else {
+            c.addView(label("ข้อมูลไม่พอสำหรับวิเคราะห์เวลาคิด (ต้องมีอย่างน้อย ${SideStats.MIN_TIMED} ตาที่ผู้เล่นเดินเอง)",
+                12.5f, TEXT_MUTED).apply { setPadding(0, dp(4), 0, 0) })
+        }
+        body.addView(c, LinearLayout.LayoutParams(MATCH, WRAP))
+    }
+
+    // ---- graph
+    body.addView(sectionTitle("กราฟเวลาคิดต่อตา", accent))
+    val cg = card(accent)
+    if (rec.moves.isEmpty()) {
+        cg.addView(label("ยังไม่มีการเดิน", 13f, TEXT_MUTED))
+    } else {
+        cg.addView(ThinkGraphView(this, rec.moves, accent), LinearLayout.LayoutParams(MATCH, dp(150)))
+        cg.addView(label("▮ ฝ่ายขาว   ▮ ฝ่ายดำ   (แถบแดงด้านบน = ระบบเดินให้เมื่อหมดเวลา, จุด = ตาของบอท)", 11f, TEXT_MUTED)
+            .apply { setPadding(0, dp(6), 0, 0) })
+    }
+    body.addView(cg, LinearLayout.LayoutParams(MATCH, WRAP))
+
+    body.addView(label(
+        "เวลาคิดเป็นสัญญาณประกอบเท่านั้น คิดนานไม่ได้แปลว่าเก่งกว่า และคิดเร็วไม่ได้แปลว่าแย่กว่า " +
+            "การเทียบกับเกมก่อนหน้าใช้ข้อมูลที่เก็บไว้ในเครื่องนี้เท่านั้น",
+        11.5f, TEXT_MUTED
+    ).apply { setPadding(dp(4), dp(14), dp(4), dp(8)) })
+
+    if (rec.local) {
+        body.addView(neonButton("สลับว่าใครเป็น Player 01 ↔ 02", accent, false, onSwap),
+            LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(6) })
+        body.addView(label("ระบบสมมติว่าผู้เล่นสลับสีกันทุกเกม ถ้าเกมนี้นั่งสลับกัน กดปุ่มด้านบนเพื่อแก้",
+            11.5f, TEXT_MUTED).apply { setPadding(dp(4), dp(6), dp(4), 0) })
+    }
+    return page
 }

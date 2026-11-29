@@ -11,8 +11,8 @@ android {
         applicationId = "com.thesovereign.chess"
         minSdk = 23
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.1-skin-fx"
+        versionCode = 13
+        versionName = "2.2-report"
     }
 
     // Keep Java and Kotlin bytecode targets aligned for GitHub Actions/JDK 17.

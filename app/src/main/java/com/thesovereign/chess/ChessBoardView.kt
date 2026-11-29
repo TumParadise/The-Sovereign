@@ -141,6 +141,13 @@ class ChessBoardView(
     var showHints = true
     /** Navigation guide (ระบบนำทาง): arrows from the selected piece to the farthest reachable square per direction. */
     var showGuide = false
+
+    // ---- play log for the post-game report -------------------------------------------------
+    /** Every move of the current game, in order, with the thinking time of the player who made it. */
+    internal val moveLog = ArrayList<MoveRec>()
+    private var thinkAcc = 0L
+    private var lastThinkNow = 0L
+    private var autoPlaying = false
     var shakeEnabled = true
     var particlesEnabled = true
 
@@ -347,6 +354,9 @@ class ChessBoardView(
         gameOver = false
         pendingResult = null
         plies = 0
+        moveLog.clear()
+        thinkAcc = 0L
+        lastThinkNow = 0L
         for (i in 0..3) castleRights[i] = true
         epTarget = null
         remainingMs = moveLimitMs
@@ -540,6 +550,7 @@ class ChessBoardView(
             }
         }
         stepTimer(now)
+        stepThink(now)
 
         // Wait for the opening / move animation to finish before handing a snapshot to the bot.
         if (botMode && !gameOver && !botThinking && !botReadySent && turnWhite != playerWhite &&
@@ -586,6 +597,16 @@ class ChessBoardView(
         lastTickSec = -1
     }
 
+    /** Adds up how long the side to move has been thinking (waits for animations, dialogs and bot turns). */
+    private fun stepThink(now: Long) {
+        val dt = if (lastThinkNow == 0L) 0L else (now - lastThinkNow).coerceIn(0L, 250L)
+        lastThinkNow = now
+        if (gameOver || timerPaused || move != null || spinStart >= 0L || promoPending != null) return
+        if (now - introStart < INTRO_MS) return
+        if (botMode && turnWhite != playerWhite) return
+        thinkAcc += dt
+    }
+
     /** Counts the current turn down; when it reaches zero a random legal move is played. */
     private fun stepTimer(now: Long) {
         val elapsed = if (lastTimerNow == 0L) 0L else (now - lastTimerNow).coerceIn(0L, 250L)
@@ -629,7 +650,12 @@ class ChessBoardView(
             return
         }
         val m = moves[rnd.nextInt(moves.size)]
-        performMove(m[0], m[1], m[2], m[3], 'Q')
+        autoPlaying = true
+        try {
+            performMove(m[0], m[1], m[2], m[3], 'Q')
+        } finally {
+            autoPlaying = false
+        }
     }
 
     private fun moveRC(m: MoveAnim, t: Float, out: FloatArray) {
@@ -1611,6 +1637,10 @@ class ChessBoardView(
         val askPlayer = reachesEnd && promoteTo == null && target?.kind != 'K'
         val direct = reachesEnd && !askPlayer
         val choice = if (promoteTo == 'R' || promoteTo == 'B' || promoteTo == 'N') promoteTo else 'Q'
+
+        val byBot = botMode && piece.white != playerWhite
+        moveLog.add(MoveRec(piece.white, if (byBot || autoPlaying) 0L else thinkAcc, autoPlaying, byBot, target != null))
+        thinkAcc = 0L
 
         board[fr][fc] = null
         board[r][c] = if (direct) makePiece(choice, piece.white) else piece
