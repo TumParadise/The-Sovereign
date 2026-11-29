@@ -139,6 +139,15 @@ class ChessBoardView(
 
     // ---- user settings (set from the Settings screen) ------------------------------------
     var showHints = true
+    /** Navigation guide (ระบบนำทาง): arrows from the selected piece to the farthest reachable square per direction. */
+    var showGuide = false
+
+    // ---- play log for the post-game report -------------------------------------------------
+    /** Every move of the current game, in order, with the thinking time of the player who made it. */
+    internal val moveLog = ArrayList<MoveRec>()
+    private var thinkAcc = 0L
+    private var lastThinkNow = 0L
+    private var autoPlaying = false
     var shakeEnabled = true
     var particlesEnabled = true
 
@@ -345,6 +354,9 @@ class ChessBoardView(
         gameOver = false
         pendingResult = null
         plies = 0
+        moveLog.clear()
+        thinkAcc = 0L
+        lastThinkNow = 0L
         for (i in 0..3) castleRights[i] = true
         epTarget = null
         remainingMs = moveLimitMs
@@ -538,6 +550,7 @@ class ChessBoardView(
             }
         }
         stepTimer(now)
+        stepThink(now)
 
         // Wait for the opening / move animation to finish before handing a snapshot to the bot.
         if (botMode && !gameOver && !botThinking && !botReadySent && turnWhite != playerWhite &&
@@ -584,6 +597,16 @@ class ChessBoardView(
         lastTickSec = -1
     }
 
+    /** Adds up how long the side to move has been thinking (waits for animations, dialogs and bot turns). */
+    private fun stepThink(now: Long) {
+        val dt = if (lastThinkNow == 0L) 0L else (now - lastThinkNow).coerceIn(0L, 250L)
+        lastThinkNow = now
+        if (gameOver || timerPaused || move != null || spinStart >= 0L || promoPending != null) return
+        if (now - introStart < INTRO_MS) return
+        if (botMode && turnWhite != playerWhite) return
+        thinkAcc += dt
+    }
+
     /** Counts the current turn down; when it reaches zero a random legal move is played. */
     private fun stepTimer(now: Long) {
         val elapsed = if (lastTimerNow == 0L) 0L else (now - lastTimerNow).coerceIn(0L, 250L)
@@ -627,7 +650,12 @@ class ChessBoardView(
             return
         }
         val m = moves[rnd.nextInt(moves.size)]
-        performMove(m[0], m[1], m[2], m[3], 'Q')
+        autoPlaying = true
+        try {
+            performMove(m[0], m[1], m[2], m[3], 'Q')
+        } finally {
+            autoPlaying = false
+        }
     }
 
     private fun moveRC(m: MoveAnim, t: Float, out: FloatArray) {
@@ -1009,6 +1037,7 @@ class ChessBoardView(
 
         drawTiles(canvas, now, time, accent)
         if (showHints) drawHints(canvas, time, accent)
+        if (showGuide) drawGuide(canvas, time, accent)
         drawRings(canvas, now)
         if (skinFxOn) drawSkinFx(canvas, now)
         drawPieces(canvas, now, time, accent)
@@ -1295,6 +1324,107 @@ class ChessBoardView(
         }
     }
 
+    /** On-screen centre of the square [r],[c] (board coordinates, honours rotation and tilt). */
+    private fun cellCtr(r: Int, c: Int): Pt {
+        val vr = if (flipped) 7 - r else r
+        val vc = if (flipped) 7 - c else c
+        return ctrOf(
+            vp(vr.toFloat(), vc.toFloat()), vp(vr.toFloat(), vc + 1f),
+            vp(vr + 1f, vc + 1f), vp(vr + 1f, vc.toFloat())
+        )
+    }
+
+    /**
+     * Navigation guide: for the selected piece, one animated arrow per direction that runs to the
+     * farthest square the piece may legally reach (a capture square is drawn in the capture colour).
+     * Knights get an L-shaped arrow.
+     */
+    private fun drawGuide(canvas: Canvas, time: Float, accent: Int) {
+        val sel = selected ?: return
+        val piece = board[sel.first][sel.second] ?: return
+        val capCol = captureColor()
+        val ends = LinkedHashMap<Int, IntArray>()   // key -> [row, col, distance]
+        for (r in 0..7) for (c in 0..7) {
+            if (r == sel.first && c == sel.second) continue
+            val target = board[r][c]
+            if (target != null && target.white == piece.white) continue
+            if (!legal(piece, sel.first, sel.second, r, c)) continue
+            val dr = r - sel.first
+            val dc = c - sel.second
+            val key = if (piece.kind == 'N') r * 8 + c
+            else (Integer.signum(dr) + 1) * 3 + (Integer.signum(dc) + 1)
+            val dist = max(abs(dr), abs(dc))
+            val cur = ends[key]
+            if (cur == null || dist > cur[2]) ends[key] = intArrayOf(r, c, dist)
+        }
+        if (ends.isEmpty()) return
+
+        val from = cellCtr(sel.first, sel.second)
+        val pulse = 0.5f + 0.5f * sin(time * 4f)
+        paint.shader = null
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        for (e in ends.values) {
+            val to = cellCtr(e[0], e[1])
+            val color = if (board[e[0]][e[1]] != null) capCol else accent
+            // the point before the tip (the corner for a knight), used for the arrow-head direction
+            var prev = from
+            path.reset()
+            path.moveTo(from.x, from.y)
+            if (piece.kind == 'N') {
+                val dr = e[0] - sel.first
+                val dc = e[1] - sel.second
+                val corner = cellCtr(
+                    if (abs(dr) == 2) e[0] else sel.first,
+                    if (abs(dc) == 2) e[1] else sel.second
+                )
+                path.lineTo(corner.x, corner.y)
+                prev = corner
+            }
+            path.lineTo(to.x, to.y)
+
+            // soft glow underneath, then a dashed line that flows towards the destination
+            paint.style = Paint.Style.STROKE
+            paint.pathEffect = null
+            paint.strokeWidth = unitPx * 0.20f
+            paint.color = withAlpha(color, (28 + 22 * pulse).toInt())
+            canvas.drawPath(path, paint)
+            paint.strokeWidth = unitPx * 0.07f
+            paint.pathEffect = DashPathEffect(
+                floatArrayOf(unitPx * 0.30f, unitPx * 0.18f), -time * unitPx * 0.9f
+            )
+            paint.color = withAlpha(color, 230)
+            canvas.drawPath(path, paint)
+            paint.pathEffect = null
+
+            // arrow head at the far end
+            var ux = to.x - prev.x
+            var uy = to.y - prev.y
+            val len = hypot(ux, uy)
+            if (len > 1f) {
+                ux /= len
+                uy /= len
+                val size = unitPx * (0.26f + 0.04f * pulse)
+                val bx = to.x - ux * size
+                val by = to.y - uy * size
+                val px = -uy * size * 0.62f
+                val py = ux * size * 0.62f
+                path.reset()
+                path.moveTo(to.x, to.y)
+                path.lineTo(bx + px, by + py)
+                path.lineTo(bx - px, by - py)
+                path.close()
+                paint.style = Paint.Style.FILL
+                paint.color = withAlpha(color, 245)
+                canvas.drawPath(path, paint)
+            }
+        }
+        paint.pathEffect = null
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeJoin = Paint.Join.MITER
+        paint.style = Paint.Style.FILL
+    }
+
     private fun drawRings(canvas: Canvas, now: Long) {
         paint.style = Paint.Style.STROKE
         paint.shader = null
@@ -1507,6 +1637,10 @@ class ChessBoardView(
         val askPlayer = reachesEnd && promoteTo == null && target?.kind != 'K'
         val direct = reachesEnd && !askPlayer
         val choice = if (promoteTo == 'R' || promoteTo == 'B' || promoteTo == 'N') promoteTo else 'Q'
+
+        val byBot = botMode && piece.white != playerWhite
+        moveLog.add(MoveRec(piece.white, if (byBot || autoPlaying) 0L else thinkAcc, autoPlaying, byBot, target != null))
+        thinkAcc = 0L
 
         board[fr][fc] = null
         board[r][c] = if (direct) makePiece(choice, piece.white) else piece

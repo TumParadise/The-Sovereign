@@ -37,6 +37,8 @@ class MainActivity : Activity() {
     private val gameButtons = ArrayList<Button>()
     private var classicTheme = false
     private var overlay: View? = null
+    private var reportView: View? = null     // post-game report (on top of the Game Over window)
+    private var lastRecord: GameRecord? = null
     private var promoOverlay: View? = null
     private var setupOverlay: View? = null   // bot-setup window on the menu
     private var setupLevel = 1               // 0 easy, 1 medium, 2 hard (last choice)
@@ -118,6 +120,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        GameHistory.init(this)
         PieceBitmaps.init(this)
         Sfx.init()
 
@@ -212,6 +215,7 @@ class MainActivity : Activity() {
             Screen.SPLASH -> splash?.finish()
             Screen.GAME -> when {
                 promoOverlay != null -> {}   // the promotion choice cannot be skipped
+                reportView != null -> dismissReport()
                 overlay != null -> showMenu()
                 else -> confirmLeaveGame()
             }
@@ -246,7 +250,28 @@ class MainActivity : Activity() {
         root.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
+    private fun dismissReport() {
+        reportView?.let { content.removeView(it) }
+        reportView = null
+    }
+
+    private fun showReport() {
+        val rec = lastRecord ?: return
+        dismissReport()
+        val v = buildReport(
+            rec, GameHistory.previous(rec),
+            onBack = { dismissReport() },
+            onSwap = {
+                lastRecord = GameHistory.swapSeats(rec)
+                showReport()
+            }
+        )
+        reportView = v
+        content.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
     private fun dismissOverlay() {
+        dismissReport()
         overlay?.let { root.removeView(it) }
         overlay = null
         dismissPromo()
@@ -403,6 +428,7 @@ class MainActivity : Activity() {
         }, botMode, playerWhite)
         b.setBackgroundColor(Color.TRANSPARENT)
         b.showHints = Prefs.hints
+        b.showGuide = Prefs.guide
         b.shakeEnabled = Prefs.shake
         b.particlesEnabled = Prefs.particles
         b.glowEnabled = Prefs.pieceGlow
@@ -513,6 +539,12 @@ class MainActivity : Activity() {
         cancelBotWork()
         st.text = "■  จบเกม"
         Sfx.play(if (res.isDraw) Sfx.Id.DRAW else Sfx.Id.LOSE)
+        board?.let { b ->
+            tickClock()
+            lastRecord = GameHistory.record(
+                b.moveLog, res, b.fideRules, !botMode, botPlayerWhite, elapsedMs
+            )
+        }
         val v = buildGameOver(
             res,
             onAgain = {
@@ -521,7 +553,8 @@ class MainActivity : Activity() {
                 board?.newGame()   // local mode swaps colours; bot mode keeps the player's colour
                 resetElapsed()
             },
-            onMenu = { showMenu() }
+            onMenu = { showMenu() },
+            onReport = { showReport() }
         )
         overlay = v
         root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
